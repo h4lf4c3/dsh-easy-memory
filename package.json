@@ -1,6 +1,6 @@
 {
   "name": "dsh-easy-memory",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Long-term memory for DeepSeek Harness: a global user memory editable from a Memory panel in the home sidebar, a per-workspace .dshmem/ project memory refreshed after every turn, day/size based shard archiving, and cross-workspace promotion to global memory.",
   "type": "module",
@@ -23,7 +23,7 @@
   ],
   "scripts": {
     "check": "node --check index.js && node --check client.js",
-    "test": "node tests/apply-smoke.mjs && node tests/client-bundle-smoke.mjs"
+    "test": "node tests/prompt-smoke.mjs && node tests/apply-smoke.mjs && node tests/client-bundle-smoke.mjs"
   },
   "engines": {
     "node": ">=20"

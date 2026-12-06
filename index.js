@@ -134,15 +134,27 @@ export function apply(ctx, rawConfig) {
     return renderSectionText(cfg, runtimeState, globalStore, workspace)
   }
 
-  // --- 1) 全局 section：即使拿不到 agent 作用域也保证有记忆注入 ------------
-
-  ctx.effect(() =>
-    ctx.systemPrompt.section({
+  /**
+   * 构造一条记忆 section 定义；根作用域与 agent 作用域共用同一份形状。
+   *
+   * `interpolate: false` 不能省：Harness 默认把 section 文本当模板做 {{变量}} 替换，
+   * 而记忆条目是用户和模型写的自由文本，里面出现 {{C}} 这类标记很常见（证据分级、
+   * Vue/Handlebars 片段都会被沉淀进来）。一旦交给插值器，整轮请求会在组装阶段直接
+   * 抛 malformed prompt variable reference，连回复都发不出去。关掉插值后这段文本
+   * 按字面量下发给模型，记忆里写什么都不会再影响提示词组装。
+   */
+  function sectionFor(agent) {
+    return {
       name: SECTION_NAME,
       order: cfg.sectionOrder,
-      text: () => textFor(undefined),
-    }),
-  )
+      interpolate: false,
+      text: () => textFor(agent),
+    }
+  }
+
+  // --- 1) 全局 section：即使拿不到 agent 作用域也保证有记忆注入 ------------
+
+  ctx.effect(() => ctx.systemPrompt.section(sectionFor(undefined)))
 
   // --- 2) 每个 agent 一条同名 section，遮蔽全局那条并带上工作区记忆 --------
 
@@ -175,11 +187,7 @@ export function apply(ctx, rawConfig) {
         const dispose = agentCtx.effect(() => {
           const prompt = agentCtx.get('systemPrompt')
           if (prompt === undefined || typeof prompt.section !== 'function') return () => {}
-          return prompt.section({
-            name: SECTION_NAME,
-            order: cfg.sectionOrder,
-            text: () => textFor(agent),
-          })
+          return prompt.section(sectionFor(agent))
         })
         agentDisposers.set(agent, dispose)
       } catch (error) {

@@ -21,11 +21,13 @@ function createHarness(workspace) {
   const routes = []
   const disposers = []
   const listeners = new Map()
+  const sections = []
+  const agentSections = []
   const webServer = { register: (route) => (routes.push(route), () => {}) }
   const ctx = {
     tools: { register: (definition) => (tools.push(definition), () => {}) },
     commands: { register: (definition) => (commands.push(definition), () => {}) },
-    systemPrompt: { section: () => () => {} },
+    systemPrompt: { section: (definition) => (sections.push(definition), () => {}) },
     workingDirectory: { get: () => workspace },
     effect(fn) {
       const dispose = fn()
@@ -43,7 +45,19 @@ function createHarness(workspace) {
     get: () => undefined,
     logger: { warn: () => {}, info: () => {} },
   }
-  return { ctx, tools, commands, routes, disposers, listeners }
+  // agent/created 监听器会把 section 注册到 agent 自己的作用域，这里给它一个假的 agent ctx。
+  function makeAgent() {
+    const agentPrompt = { section: (definition) => (agentSections.push(definition), () => {}) }
+    const agentCtx = {
+      effect: (fn) => {
+        const dispose = fn()
+        return typeof dispose === 'function' ? dispose : () => {}
+      },
+      get: (name) => (name === 'systemPrompt' ? agentPrompt : undefined),
+    }
+    return { id: 'session-smoke', session: {}, ctx: agentCtx }
+  }
+  return { ctx, tools, commands, routes, disposers, listeners, sections, agentSections, makeAgent }
 }
 
 async function callRoute(routes, path, body) {
@@ -77,6 +91,19 @@ try {
   assert.equal(harness.commands.length, 1)
   assert.equal(harness.commands[0].name, 'memory')
   assert.equal(harness.routes.length, 5)
+
+  // 记忆 section 必须显式关掉提示词插值：条目文本里可能出现 {{C}} 这类标记，
+  // 交给 Harness 的插值器会抛 malformed prompt variable reference，把整轮请求打断。
+  assert.equal(harness.sections.length, 1)
+  assert.equal(harness.sections[0].name, 'easy-memory')
+  assert.equal(harness.sections[0].interpolate, false)
+  assert.match(harness.sections[0].text(), /^## Long-term memory \(dsh-easy-memory\)/)
+
+  // agent 作用域那条同名 section 走同一份定义，同样不插值。
+  await harness.listeners.get('agent/created')({ agent: harness.makeAgent() })
+  assert.equal(harness.agentSections.length, 1)
+  assert.equal(harness.agentSections[0].interpolate, false)
+  assert.match(harness.agentSections[0].text(), /### Project memory \(workspace: /)
 
   const tool = (name) => harness.tools.find((item) => item.name === name)
   const exec = { agent: { id: 'session-smoke', session: {} } }
