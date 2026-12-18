@@ -29,7 +29,7 @@ window.__ModuleLoader__.load({
     const zh = {
       nav: '记忆',
       title: '记忆',
-      intro: '全局记忆跨工作区共享，会自动注入系统提示词。项目记忆保存在各工作区根目录的 .dshmem/ 里，用 /memory 命令维护。',
+      intro: '全局记忆可以限定只在某些工作区里显示；在适用的工作区里，它会自动注入系统提示词。项目记忆保存在各工作区根目录的 .dshmem/ 里，用 /memory 命令维护。',
       back: '返回会话',
       refresh: '刷新',
       switchAria: '开关记忆',
@@ -72,6 +72,22 @@ window.__ModuleLoader__.load({
       metaDir: '全局目录',
       metaActiveDate: '活动区日期',
       metaPromotions: '全局晋升',
+      scopeLabel: '适用范围',
+      scopeAll: '全部工作区',
+      scopeNone: '不适用于任何工作区（仅可搜索）',
+      scopeDialogTitle: '适用工作区',
+      scopeHint: '勾选后，这条全局记忆只会在选中的工作区里自动显示给模型；其他工作区不会显示，但仍可以用搜索找到。',
+      scopeModeAll: '全部工作区（默认）',
+      scopeModePick: '只在选中的工作区显示',
+      scopeSearchPlaceholder: '搜索工作区…',
+      scopeKnownEmpty: '还没有已知的工作区。打开一个工作区后它会出现在这里，也可以在下面手动填写路径。',
+      scopeNoMatch: '没有匹配的工作区。',
+      scopeManualPlaceholder: '手动填写文件夹路径，例如 D:\\code\\my-project',
+      scopeAddPath: '添加路径',
+      scopeSelected: '已选',
+      scopeSelectedUnit: '个工作区',
+      scopeZeroHint: '没有勾选任何工作区：这条记忆不会自动显示，只能通过搜索找到。',
+      scopeSaveHint: '按文件夹路径匹配；项目挪了位置需要重新勾选。',
       offNotice: '记忆已关闭：现有条目仍然可见，但不会再注入提示词，也不会自动沉淀。',
       configOffNotice: '配置里 enabled: false 关掉了记忆，需要改 cordis.patch.yml 才会真正恢复。',
     }
@@ -80,7 +96,7 @@ window.__ModuleLoader__.load({
       nav: 'Memory',
       title: 'Memory',
       intro:
-        'Global memory follows you across workspaces and is injected into the system prompt. Project memory lives in .dshmem/ inside each workspace and is maintained with the /memory command.',
+        'Global memory can be limited to chosen workspaces; where it applies, it is injected into the system prompt. Project memory lives in .dshmem/ inside each workspace and is maintained with the /memory command.',
       back: 'Back to conversation',
       refresh: 'Refresh',
       switchAria: 'Toggle memory',
@@ -123,6 +139,22 @@ window.__ModuleLoader__.load({
       metaDir: 'Global directory',
       metaActiveDate: 'Active since',
       metaPromotions: 'Promotion',
+      scopeLabel: 'Applies to',
+      scopeAll: 'All workspaces',
+      scopeNone: 'No workspace (search only)',
+      scopeDialogTitle: 'Applies to workspaces',
+      scopeHint: 'When selected, this global memory is shown automatically only in the chosen workspaces. Other workspaces will not show it, but search can still find it.',
+      scopeModeAll: 'All workspaces (default)',
+      scopeModePick: 'Only the selected workspaces',
+      scopeSearchPlaceholder: 'Search workspaces…',
+      scopeKnownEmpty: 'No known workspaces yet. Open a workspace and it will appear here, or type a path below.',
+      scopeNoMatch: 'No matching workspace.',
+      scopeManualPlaceholder: 'Folder path, for example D:\\code\\my-project',
+      scopeAddPath: 'Add path',
+      scopeSelected: 'Selected',
+      scopeSelectedUnit: 'workspace(s)',
+      scopeZeroHint: 'No workspace selected: this memory will not be shown automatically and can only be found by search.',
+      scopeSaveHint: 'Matched by folder path; if you move the project, select it again.',
       offNotice: 'Memory is off: existing entries stay visible, but nothing is injected or auto-distilled.',
       configOffNotice: 'The config sets enabled: false, so change cordis.patch.yml to really turn memory back on.',
     }
@@ -150,6 +182,17 @@ window.__ModuleLoader__.load({
       return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(
         date.getMinutes(),
       )}`
+    }
+
+    /** 路径的最后一段，用作列表里的简称。 */
+    function workspaceShort(path) {
+      const parts = String(path || '').split(/[\\/]+/).filter((part) => part !== '')
+      return parts.length === 0 ? String(path || '') : parts[parts.length - 1]
+    }
+
+    /** 面板里比较工作区路径用的简单键，和服务端的规则保持同一个意思。 */
+    function workspaceKeyOf(path) {
+      return String(path || '').trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
     }
 
     const CSS = `
@@ -219,6 +262,22 @@ window.__ModuleLoader__.load({
 .EM_meta{display:flex;flex-wrap:wrap;gap:6px 18px;padding:12px 2px 0;border-top:1px solid var(--dsw-alias-border-l1);font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
 .EM_metaPair{display:inline-flex;gap:6px;min-width:0;max-width:100%}
 .EM_metaValue{color:var(--dsw-alias-label-primary);word-break:break-all}
+.EM_input{width:100%;box-sizing:border-box;font:inherit;font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:6px 10px}
+.EM_input:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.EM_radioRow{display:flex;align-items:center;gap:8px;font-size:13px;line-height:20px;cursor:pointer}
+.EM_radioRow input{accent-color:var(--dsw-alias-brand-primary);margin:0}
+.EM_scopeBox{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}
+.EM_scopeList{display:flex;flex-direction:column;max-height:220px;overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base)}
+.EM_scopeItem{display:flex;align-items:center;gap:8px;padding:6px 10px;min-width:0;font-size:12.5px;line-height:18px;cursor:pointer}
+.EM_scopeItem+.EM_scopeItem{border-top:1px solid var(--dsw-alias-border-l1)}
+.EM_scopeItem:hover{background:var(--dsw-alias-bg-layer-2)}
+.EM_scopeItem input{flex:none;margin:0;accent-color:var(--dsw-alias-brand-primary)}
+.EM_scopePath{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.EM_scopeEmpty{padding:10px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.EM_inlineRow{display:flex;align-items:center;gap:8px}
+.EM_inlineRow .EM_input{flex:1;min-width:0}
+.EM_inlineRow .EM_btn{flex:none}
+.EM_scopeFoot{font-size:11.5px;line-height:16px;color:var(--dsw-alias-label-secondary)}
 `
 
     /** 调用宿主半的面板接口。 */
@@ -314,6 +373,7 @@ window.__ModuleLoader__.load({
           const [error, setError] = React.useState('')
           const [busy, setBusy] = React.useState(false)
           const [editor, setEditor] = React.useState(null)
+          const [scopeEditor, setScopeEditor] = React.useState(null)
           const [confirmId, setConfirmId] = React.useState('')
 
           const refresh = React.useCallback(async () => {
@@ -345,7 +405,67 @@ window.__ModuleLoader__.load({
           /** 打开编辑器：新增为空草稿，改写带出原分类与原文。 */
           const openEditor = (kind, text, id) => {
             setConfirmId('')
+            setScopeEditor(null)
             setEditor({ mode: id === undefined ? 'add' : 'edit', id: id === undefined ? '' : id, kind, text, busy: false, error: '' })
+          }
+
+          /** 打开适用范围弹窗：把条目上现有的 appliesTo 带进去。 */
+          const openScopeEditor = (entry) => {
+            setConfirmId('')
+            setEditor(null)
+            const value = entry.appliesTo
+            const limited = Array.isArray(value)
+            setScopeEditor({
+              id: entry.id,
+              all: !limited,
+              selected: limited ? value.slice() : [],
+              query: '',
+              manual: '',
+              busy: false,
+              error: '',
+            })
+          }
+
+          /** 勾选或取消一个工作区，按路径键去重。 */
+          const toggleScopeWorkspace = (path, checked) => {
+            setScopeEditor((current) => {
+              if (current === null) return current
+              const key = workspaceKeyOf(path)
+              const next = current.selected.filter((item) => workspaceKeyOf(item) !== key)
+              if (checked) next.push(path)
+              return { ...current, selected: next }
+            })
+          }
+
+          /** 把手动填写的路径加入已选列表。 */
+          const addManualWorkspace = () => {
+            if (scopeEditor === null) return
+            const path = scopeEditor.manual.trim()
+            if (path === '') return
+            const key = workspaceKeyOf(path)
+            const exists = scopeEditor.selected.some((item) => workspaceKeyOf(item) === key)
+            setScopeEditor({
+              ...scopeEditor,
+              manual: '',
+              selected: exists ? scopeEditor.selected : [...scopeEditor.selected, path],
+            })
+          }
+
+          /** 保存适用范围：全部传 'all'，否则传路径数组。 */
+          const saveScopeEditor = async () => {
+            if (scopeEditor === null || scopeEditor.busy) return
+            setScopeEditor({ ...scopeEditor, busy: true, error: '' })
+            try {
+              const next = await api('/update', {
+                id: scopeEditor.id,
+                appliesTo: scopeEditor.all ? 'all' : scopeEditor.selected,
+              })
+              setState(next)
+              setError('')
+              setScopeEditor(null)
+            } catch (cause) {
+              setScopeEditor({ ...scopeEditor, busy: false, error: String((cause && cause.message) || cause) })
+            }
           }
 
           /** 编辑器保存：新增走 /add，改写走 /update（分类也一起提交）。 */
@@ -552,6 +672,15 @@ window.__ModuleLoader__.load({
               const updated = formatTime(entry.updatedAt)
               if (updated !== '') meta.push(`${t('updated')} ${updated}`)
               if (typeof entry.hits === 'number' && entry.hits > 1) meta.push(`${t('hits')} ×${entry.hits}`)
+              const scopeValue = entry.appliesTo
+              const scopeText = !Array.isArray(scopeValue)
+                ? `${t('scopeLabel')} ${t('scopeAll')}`
+                : scopeValue.length === 0
+                  ? `${t('scopeLabel')} ${t('scopeNone')}`
+                  : `${t('scopeLabel')} ${workspaceShort(scopeValue[0])}${
+                      scopeValue.length === 1 ? '' : ` +${scopeValue.length - 1}`
+                    }`
+              meta.push(scopeText)
 
               const confirming = confirmId === entry.id
 
@@ -594,9 +723,19 @@ window.__ModuleLoader__.load({
                           t('cancel'),
                         ),
                       )
-                    : h(
+                      : h(
                         React.Fragment,
                         null,
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'EM_rowBtn',
+                            disabled: busy,
+                            onClick: () => openScopeEditor(entry),
+                          },
+                          t('scopeLabel'),
+                        ),
                         h(
                           'button',
                           {
@@ -756,6 +895,174 @@ window.__ModuleLoader__.load({
                         className: 'EM_btn EM_btnPrimary',
                         disabled: editor.busy || editor.text.trim() === '',
                         onClick: () => void saveEditor(),
+                      },
+                      t('save'),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          }
+
+          if (scopeEditor !== null) {
+            const closeScope = () => {
+              if (!scopeEditor.busy) setScopeEditor(null)
+            }
+            const known = Array.isArray(state.workspaces) ? state.workspaces : []
+            const candidates = []
+            const seenKeys = new Set()
+            for (const path of [...scopeEditor.selected, ...known]) {
+              const key = workspaceKeyOf(path)
+              if (key === '' || seenKeys.has(key)) continue
+              seenKeys.add(key)
+              candidates.push(path)
+            }
+            const query = scopeEditor.query.trim().toLowerCase()
+            const filtered =
+              query === '' ? candidates : candidates.filter((path) => path.toLowerCase().includes(query))
+            const selectedKeys = new Set(scopeEditor.selected.map(workspaceKeyOf))
+
+            children.push(
+              h(
+                'div',
+                {
+                  key: 'scopeEditor',
+                  className: 'EM_overlay',
+                  onClick: (event) => {
+                    if (event.target === event.currentTarget) closeScope()
+                  },
+                  onKeyDown: (event) => {
+                    if (event.key === 'Escape') {
+                      event.stopPropagation()
+                      closeScope()
+                    }
+                  },
+                },
+                h(
+                  'div',
+                  {
+                    className: 'EM_dialog',
+                    role: 'dialog',
+                    'aria-modal': 'true',
+                    'aria-labelledby': 'em-scope-title',
+                  },
+                  h('h2', { className: 'EM_dialogTitle', id: 'em-scope-title' }, t('scopeDialogTitle')),
+                  h('p', { className: 'EM_hint' }, t('scopeHint')),
+                  h(
+                    'label',
+                    { className: 'EM_radioRow' },
+                    h('input', {
+                      type: 'radio',
+                      name: 'em-scope-mode',
+                      checked: scopeEditor.all,
+                      disabled: scopeEditor.busy,
+                      onChange: () => setScopeEditor({ ...scopeEditor, all: true }),
+                    }),
+                    t('scopeModeAll'),
+                  ),
+                  h(
+                    'label',
+                    { className: 'EM_radioRow' },
+                    h('input', {
+                      type: 'radio',
+                      name: 'em-scope-mode',
+                      checked: !scopeEditor.all,
+                      disabled: scopeEditor.busy,
+                      onChange: () => setScopeEditor({ ...scopeEditor, all: false }),
+                    }),
+                    t('scopeModePick'),
+                  ),
+                  scopeEditor.all
+                    ? null
+                    : h(
+                        'div',
+                        { className: 'EM_scopeBox' },
+                        h('input', {
+                          type: 'search',
+                          className: 'EM_input',
+                          value: scopeEditor.query,
+                          placeholder: t('scopeSearchPlaceholder'),
+                          disabled: scopeEditor.busy,
+                          onChange: (event) => setScopeEditor({ ...scopeEditor, query: event.target.value }),
+                        }),
+                        h(
+                          'div',
+                          { className: 'EM_scopeList' },
+                          candidates.length === 0
+                            ? h('div', { className: 'EM_scopeEmpty' }, t('scopeKnownEmpty'))
+                            : filtered.length === 0
+                              ? h('div', { className: 'EM_scopeEmpty' }, t('scopeNoMatch'))
+                              : filtered.map((path) =>
+                                  h(
+                                    'label',
+                                    { key: workspaceKeyOf(path), className: 'EM_scopeItem', title: path },
+                                    h('input', {
+                                      type: 'checkbox',
+                                      checked: selectedKeys.has(workspaceKeyOf(path)),
+                                      disabled: scopeEditor.busy,
+                                      onChange: (event) => toggleScopeWorkspace(path, event.target.checked),
+                                    }),
+                                    h('span', { className: 'EM_scopePath' }, path),
+                                  ),
+                                ),
+                        ),
+                        h(
+                          'div',
+                          { className: 'EM_inlineRow' },
+                          h('input', {
+                            type: 'text',
+                            className: 'EM_input',
+                            value: scopeEditor.manual,
+                            placeholder: t('scopeManualPlaceholder'),
+                            disabled: scopeEditor.busy,
+                            onChange: (event) => setScopeEditor({ ...scopeEditor, manual: event.target.value }),
+                            onKeyDown: (event) => {
+                              if (event.key === 'Enter') {
+                                event.preventDefault()
+                                addManualWorkspace()
+                              }
+                            },
+                          }),
+                          h(
+                            'button',
+                            {
+                              type: 'button',
+                              className: 'EM_btn',
+                              disabled: scopeEditor.busy || scopeEditor.manual.trim() === '',
+                              onClick: addManualWorkspace,
+                            },
+                            t('scopeAddPath'),
+                          ),
+                        ),
+                        h(
+                          'div',
+                          { className: 'EM_scopeFoot' },
+                          `${t('scopeSelected')} ${scopeEditor.selected.length} ${t('scopeSelectedUnit')}`,
+                        ),
+                        scopeEditor.selected.length === 0
+                          ? h('div', { className: 'EM_hint' }, t('scopeZeroHint'))
+                          : null,
+                      ),
+                  h('p', { className: 'EM_hint' }, t('scopeSaveHint')),
+                  scopeEditor.error === ''
+                    ? null
+                    : h('div', { className: 'EM_error', role: 'alert' }, scopeEditor.error),
+                  h(
+                    'div',
+                    { className: 'EM_dialogFooter' },
+                    h('p', { className: 'EM_dialogHint' }, t('dialogHint')),
+                    h(
+                      'button',
+                      { type: 'button', className: 'EM_btn', disabled: scopeEditor.busy, onClick: closeScope },
+                      t('cancel'),
+                    ),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'EM_btn EM_btnPrimary',
+                        disabled: scopeEditor.busy,
+                        onClick: () => void saveScopeEditor(),
                       },
                       t('save'),
                     ),

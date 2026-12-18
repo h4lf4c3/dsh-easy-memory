@@ -42,6 +42,7 @@ Agent 每次开新会话都从零开始，你反复告诉它同样的事：用 p
 | 自动沉淀 | 每一轮对话结束后，用会话自己的模型抽取值得长期保留的信息，写进项目记忆 |
 | 分片归档 | 活动区跨天或超出容量上限时，旧条目自动切进 `shards/`，主索引常驻、分片按需召回 |
 | 全局晋升 | 同一条记忆在多个不同工作区重复出现时，自动升级为用户全局记忆 |
+| 适用工作区 | 每条全局记忆可以限定只在勾选的工作区里自动显示；其他工作区不显示，但仍能用搜索找到 |
 | 可视化面板 | 主页侧栏「记忆」：开关、按分类添加、就地改写、删除、查看归档与晋升统计 |
 | 两套接口 | 模型用 `memory_*` 四个工具，人用 `/memory` 斜杠命令或侧栏记忆面板 |
 | 对话留痕 | 每轮对话摘要追加到 `.dshmem/journal/<日期>.md`，作为原始素材 |
@@ -71,7 +72,7 @@ Agent 每次开新会话都从零开始，你反复告诉它同样的事：用 p
 
 三个关键机制：
 
-**注入。** 插件注册一个名为 `easy-memory` 的 system-prompt section。根上下文那条只带全局记忆；`agent/created` 时再在 agent 作用域注册一条**同名** section，按 Harness 的作用域遮蔽规则覆盖它，并带上该 agent 工作目录的项目记忆。注册前会先把这个 agent 要用的记忆读进缓存，所以**重启后的第一次请求也能看到记忆**。
+**注入。** 插件注册一个名为 `easy-memory` 的 system-prompt section。根上下文那条只带全局记忆；`agent/created` 时再在 agent 作用域注册一条**同名** section，按 Harness 的作用域遮蔽规则覆盖它，并带上该 agent 工作目录的项目记忆。全局记忆只挑适用于当前工作区的条目（默认全部工作区），其余条目不显示但仍在搜索范围里。注册前会先把这个 agent 要用的记忆读进缓存，所以**重启后的第一次请求也能看到记忆**。
 
 **沉淀。** `turn/end` 到达时，插件取该轮对话文本，用**会话自己刚才用的 provider/model** 发一次模型调用，要求只回一个 JSON 数组，再把解析出的条目写进项目记忆。同一时刻只跑一次，有超时，太短就跳过。
 
@@ -165,6 +166,7 @@ plugin_manager(action: "remove_bundle", target: "dsh-easy-memory")
 - 顶部四格概况：全局条数、归档分片数、自动沉淀模式、注入范围；
 - 「添加记忆」按钮弹出大输入框：分类 + 多行内容，`Ctrl + Enter` 保存、`Esc` 取消；
 - 每条记忆的**改写**与**删除**（改写走同一个弹窗；删除需点两次确认）；
+- 每条记忆的**适用范围**：点开后可选择「全部工作区」或只勾选几个工作区，支持搜索工作区、手动填写文件夹路径；不勾选任何工作区时该记忆只可搜索、不自动显示；
 - 底部信息：全局目录、活动区日期、晋升统计。
 
 这一页只管理**全局记忆**：面板是 root 作用域、拿不到具体会话，所以它不知道你在哪个工作区。项目记忆请用 `/memory` 或 `memory_*` 工具。
@@ -183,6 +185,7 @@ plugin_manager(action: "remove_bundle", target: "dsh-easy-memory")
     memory.md         自动生成的只读视图
     state.json        记忆开关
     promotion.json    全局晋升账本（跨工作区共享）
+    workspaces.json   打开过的工作区路径，供面板勾选适用范围
     shards/           归档分片
 ```
 
@@ -223,11 +226,14 @@ plugin_manager(action: "remove_bundle", target: "dsh-easy-memory")
   "createdAt": 1760000000000,
   "updatedAt": 1760000000000,
   "hits": 1,
+  "appliesTo": "all",
   "source": { "sessionId": "session-...", "at": 1760000000000 }
 }
 ```
 
 同一条文本在同一分类下重复写入不会叠加，而是更新 `updatedAt` 并让 `hits` 加一。
+
+`appliesTo` 只对全局记忆有实际意义：`"all"` 表示全部工作区；字符串数组表示只在列出的工作区里自动显示；空数组表示不适用于任何工作区（仅可搜索）。旧数据没有这个字段时，自动晋升来的按它当初出现过的那些工作区处理，其余按 `"all"` 处理。工作区按文件夹路径匹配，Windows 下忽略大小写。
 
 ---
 
@@ -301,6 +307,10 @@ plugin_manager(action: "remove_bundle", target: "dsh-easy-memory")
 
 条目不会自动过期。它们会随分片归档退居二线，但 `memory_search` 仍然能搜到。想清掉就用 `memory_forget` 或 `/memory forget`。
 
+**怎么让一条全局记忆只在某些工作区里出现？**
+
+打开侧栏「记忆」面板，找到那条记忆，点「适用范围」，选「只在选中的工作区显示」并勾选工作区后保存。之后只有这些工作区会自动看到它；其他地方不会显示，但 `memory_search` 仍能搜到并注明它适用于哪些工作区。自动晋升出来的记忆默认只适用于它出现过的那些工作区，手动写入的默认全部工作区。项目文件夹挪了位置的话，需要重新勾选一次。
+
 **它能和别的记忆类插件共存吗？**
 
 可以，但要避免两者都往系统提示词里塞同类内容。本插件的 section 名固定为 `easy-memory`，工具名固定为 `memory_*`。
@@ -318,6 +328,7 @@ npm test        # 两个冒烟测试：Host 装配 + Client bundle 接线
 
 ```
 index.js             Host 入口：配置、section、事件接线与注册
+lib/applicability.js 全局记忆的适用范围：路径匹配与旧数据默认值
 lib/constants.js     常量、枚举与默认配置
 lib/util.js          日志、文本、原子读写、串行锁
 lib/config.js        配置归一化
@@ -331,7 +342,7 @@ lib/commands.js      /memory 命令
 lib/turn.js          journal 与自动沉淀
 lib/http.js          记忆面板 HTTP 接口
 client.js            Client 半：侧栏「记忆」入口与整页面板（单文件，无构建）
-tests/*.mjs          两个冒烟测试
+tests/*.mjs          冒烟测试与适用范围回归测试
 cordis.patch.yml     随包分发的 profile patch（带全部配置项注释）
 package.json         bundle 清单
 locale/*.json        插件管理器里的标题与描述

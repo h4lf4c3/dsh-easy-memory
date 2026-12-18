@@ -28,14 +28,15 @@ import { join } from 'node:path'
 
 import { createMemoryCommand } from './lib/commands.js'
 import { normalizeConfig } from './lib/config.js'
-import { SECTION_NAME, STATE_FILE, STORE_VERSION } from './lib/constants.js'
+import { SECTION_NAME, STATE_FILE, STORE_VERSION, WORKSPACES_FILE } from './lib/constants.js'
+import { workspaceKey } from './lib/applicability.js'
 import { mountMemoryRoutes } from './lib/http.js'
 import { renderSectionText } from './lib/prompt.js'
 import { createPromotion } from './lib/promotion.js'
 import { loadStore, rollIfNeeded, rollReason, storeOf, stores } from './lib/store.js'
 import { registerTools } from './lib/tools.js'
 import { createTurnPipeline } from './lib/turn.js'
-import { dshHome, log, readJson, textOf, writeJsonAtomic } from './lib/util.js'
+import { dshHome, log, readJson, textOf, withLock, writeJsonAtomic } from './lib/util.js'
 
 /** 插件名，供 loader 诊断使用。 */
 export const name = 'dsh-easy-memory'
@@ -54,6 +55,49 @@ export function apply(ctx, rawConfig) {
   const globalTitle = '用户全局记忆 / Global user memory'
   const runtimeState = { enabled: true, loaded: false }
   const statePath = join(globalDir, STATE_FILE)
+
+  /** 打开过的工作区路径（key → { path, lastSeenAt }），供面板勾选适用范围。 */
+  const knownWorkspaces = new Map()
+  const knownWorkspacesLoaded = (async () => {
+    const parsed = await readJson(join(globalDir, WORKSPACES_FILE), undefined)
+    const list = parsed !== null && typeof parsed === 'object' && Array.isArray(parsed.workspaces) ? parsed.workspaces : []
+    for (const item of list) {
+      const root = typeof item === 'string' ? item : item?.path
+      const key = workspaceKey(root)
+      if (key === '') continue
+      const lastSeenAt =
+        typeof item === 'object' && item !== null && typeof item.lastSeenAt === 'number' ? item.lastSeenAt : 0
+      knownWorkspaces.set(key, { path: root.trim(), lastSeenAt })
+    }
+  })().catch((error) => log(`failed to load known workspaces: ${textOf(error)}`))
+
+  /** 列出已知工作区，最近打开的排前面。 */
+  function listKnownWorkspaces() {
+    return [...knownWorkspaces.values()].sort((a, b) => b.lastSeenAt - a.lastSeenAt).map((item) => item.path)
+  }
+
+  /** 记住一个工作区；只有第一次见到时才落盘。 */
+  async function rememberWorkspace(root) {
+    if (typeof root !== 'string' || root.trim() === '') return
+    const key = workspaceKey(root)
+    if (key === '') return
+    await knownWorkspacesLoaded
+    if (knownWorkspaces.has(key)) return
+    await withLock(`workspaces:${globalDir}`, async () => {
+      if (knownWorkspaces.has(key)) return
+      knownWorkspaces.set(key, { path: root.trim(), lastSeenAt: Date.now() })
+      try {
+        await mkdir(globalDir, { recursive: true })
+        await writeJsonAtomic(join(globalDir, WORKSPACES_FILE), {
+          version: STORE_VERSION,
+          updatedAt: Date.now(),
+          workspaces: [...knownWorkspaces.values()],
+        })
+      } catch (error) {
+        log(`failed to persist known workspaces: ${textOf(error)}`)
+      }
+    })
+  }
 
   /** 记忆目录对应的展示标题；删改后重建 memory.md 时也要用它。 */
   function titleFor(dir) {
@@ -110,9 +154,11 @@ export function apply(ctx, rawConfig) {
 
   /** 预读某个 agent 工作区的记忆目录；该会话没有工作目录时什么也不做。 */
   async function preloadWorkspace(agent) {
-    const dir = workspaceDirOf(workspaceRootOf(agent))
+    const root = workspaceRootOf(agent)
+    const dir = workspaceDirOf(root)
     if (dir === undefined) return
     await loadStore(dir)
+    await rememberWorkspace(root)
   }
 
   /** 组装一次注入所需的全部状态。 */
@@ -274,6 +320,7 @@ export function apply(ctx, rawConfig) {
     removeFromWorkspaces: promotion.removeFromWorkspaces,
     writeEntry: promotion.writeEntry,
     promotionStats: promotion.promotionStats,
+    listKnownWorkspaces,
     distillTurn: turn.distillTurn,
     lastTurnOf: turn.lastTurnOf,
     saveRuntimeState,

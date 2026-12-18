@@ -40,6 +40,7 @@ The plugin **depends only on Node built-ins** and imports no `@deepseek-ai/*` pa
 | Automatic distillation | After each turn, the session's own model extracts what is worth keeping and writes it into project memory |
 | Shard archiving | When the active area crosses a day boundary or a size limit, old entries move into `shards/`; the index stays resident and shards are recalled on demand |
 | Global promotion | When the same memory appears in more than one workspace, it is promoted to global user memory |
+| Workspace scope | Each global memory can be limited to chosen workspaces; it is not shown elsewhere, but search still finds it |
 | Visual panel | Home sidebar → Memory: switch, add by category, edit in place, delete, view archive and promotion stats |
 | Two interfaces | Four `memory_*` tools for the model; `/memory` and the sidebar Memory panel for you |
 | Conversation trail | Each turn's digest is appended to `.dshmem/journal/<date>.md` as raw material |
@@ -69,7 +70,7 @@ The plugin **depends only on Node built-ins** and imports no `@deepseek-ai/*` pa
 
 Three mechanisms matter:
 
-**Injection.** The plugin registers a system-prompt section named `easy-memory`. The one on the root context carries the global memory only; when `agent/created` fires, a **same-named** section is registered in the agent scope, which shadows it under the Harness scoping rules and adds the project memory of that agent's working directory. Both stores are read into cache *before* the section is registered, so **the first request after a restart already sees memory**.
+**Injection.** The plugin registers a system-prompt section named `easy-memory`. The one on the root context carries the global memory only; when `agent/created` fires, a **same-named** section is registered in the agent scope, which shadows it under the Harness scoping rules and adds the project memory of that agent's working directory. Only global entries that apply to the current workspace are shown (the default is every workspace); the rest are hidden from the prompt but stay searchable. Both stores are read into cache *before* the section is registered, so **the first request after a restart already sees memory**.
 
 **Distillation.** When `turn/end` arrives, the plugin takes the turn's transcript and makes one model call using **the provider and model the session itself just used**, asking for a JSON array back, then writes the parsed entries into project memory. Only one distillation runs at a time, it has a timeout, and short turns are skipped.
 
@@ -163,6 +164,7 @@ Home sidebar → **Memory** (between Skill/MCP and Automation tasks) provides:
 - a four-cell overview: global entries, archived shards, distillation mode, injection scope;
 - an **Add memory** button that opens a large editor: kind plus a multi-line text area, `Ctrl + Enter` to save and `Esc` to cancel;
 - **edit** and **delete** on every entry (edit reuses the same dialog; delete asks for a second click);
+- **Applies to** on every entry: choose "All workspaces" or tick a few workspaces, with search and a manual folder-path field; ticking none means the entry is search-only;
 - a footer with the global directory, active date and promotion stats.
 
 This page manages the **global memory only**: the panel is root-scoped and has no session, so it cannot know which workspace you are in. Use `/memory` or the `memory_*` tools for project memory.
@@ -181,6 +183,7 @@ The data path is a set of same-origin HTTP routes the plugin registers itself, u
     memory.md         generated read-only view
     state.json        memory switch
     promotion.json    promotion ledger (shared across workspaces)
+    workspaces.json   workspace paths opened so far, offered in the scope picker
     shards/           archived shards
 ```
 
@@ -221,11 +224,14 @@ One memory entry:
   "createdAt": 1760000000000,
   "updatedAt": 1760000000000,
   "hits": 1,
+  "appliesTo": "all",
   "source": { "sessionId": "session-...", "at": 1760000000000 }
 }
 ```
 
 Writing the same text under the same category does not stack; it updates `updatedAt` and increments `hits`.
+
+`appliesTo` only matters for global memory: `"all"` means every workspace; an array of strings limits automatic display to those workspaces; an empty array means no workspace (search only). For old data without the field, promoted entries fall back to the workspaces they originally appeared in, and everything else falls back to `"all"`. Workspaces are matched by folder path, case-insensitively on Windows.
 
 ---
 
@@ -299,6 +305,10 @@ No — cross-workspace recurrence never happens. In that case promote manually w
 
 Entries do not expire automatically. They move into shards and step out of the injected section, but `memory_search` still finds them. To delete them, use `memory_forget` or `/memory forget`.
 
+**How do I make a global memory appear only in some workspaces?**
+
+Open the sidebar Memory panel, find the entry, click "Applies to", choose "Only the selected workspaces", tick the workspaces and save. Only those workspaces will show it automatically; elsewhere it is hidden, but `memory_search` still returns it and notes where it applies. Promoted entries default to the workspaces they appeared in; manually written entries default to all workspaces. If you move a project folder, select it again.
+
 **Can it coexist with other memory plugins?**
 
 Yes, but avoid both injecting the same kind of content into the system prompt. This plugin's section name is always `easy-memory` and its tool names are always `memory_*`.
@@ -319,6 +329,7 @@ npm test        # two smoke tests: Host wiring + Client bundle wiring
 
 ```
 index.js             Host entry: config, sections, event wiring, registrations
+lib/applicability.js workspace scope for global memory: path matching and legacy defaults
 lib/constants.js     constants, enums, defaults
 lib/util.js          logging, text, atomic writes, serial locks
 lib/config.js        config normalization
@@ -332,7 +343,7 @@ lib/commands.js      the /memory command
 lib/turn.js          journal and auto-distillation
 lib/http.js          Memory panel HTTP routes
 client.js            Client half: home sidebar Memory entry and its full-page panel (one file, no build)
-tests/*.mjs          the two smoke tests
+tests/*.mjs          smoke tests and the workspace-scope regression test
 cordis.patch.yml     the shipped profile patch (every config key commented)
 package.json         bundle manifest
 locale/*.json        title and description for the plugin manager

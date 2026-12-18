@@ -23,7 +23,7 @@
   ],
   "scripts": {
     "check": "node --check index.js && node --check client.js",
-    "test": "node tests/prompt-smoke.mjs && node tests/apply-smoke.mjs && node tests/client-bundle-smoke.mjs"
+    "test": "node tests/prompt-smoke.mjs && node tests/apply-smoke.mjs && node tests/applicability.mjs && node tests/client-bundle-smoke.mjs"
   },
   "engines": {
     "node": ">=20"
